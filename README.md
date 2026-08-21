@@ -4,12 +4,23 @@ Google Cloud **Identity Platform** と **Keycloak (OIDC)** を連携させるサ
 インフラ (Terraform)、バックエンド API (Node.js / Express)、フロントエンド (React / Vite)、
 ローカル検証用の Keycloak (Docker Compose) が含まれます。
 
+**役割分担**
+
+| | 担当 |
+| --- | --- |
+| 認証 (誰であるか) | Keycloak (OIDC IdP) |
+| 認可 (何ができるか) | **Identity Platform のカスタムクレーム** (ロール / グループ) |
+
+Keycloak 側のロールは一切使いません。ロールとグループはアプリが定義し、
+Identity Platform のユーザーレコードに割り当てを保存します。
+そのため IdP を Keycloak から別のものに差し替えても認可の仕組みは変わりません。
+
 ```
 .
 ├── terraform/   Identity Platform の設定と OIDC プロバイダ登録
-├── keycloak/    ローカル検証用 Keycloak + realm インポート定義
-├── backend/     ID トークンを検証する API (Express + firebase-admin)
-├── frontend/    サインイン画面 (React + Firebase Web SDK)
+├── keycloak/    ローカル検証用 Keycloak + realm インポート定義 (認証のみ)
+├── backend/     ID トークン検証 + ロール / グループ管理 API
+├── frontend/    サインイン画面 + ロール割り当て UI
 └── docs/        アーキテクチャと本番運用のメモ
 ```
 
@@ -18,23 +29,49 @@ Google Cloud **Identity Platform** と **Keycloak (OIDC)** を連携させるサ
 ```
 [ブラウザ] --(1) signInWithPopup--> [Identity Platform] --(2) OIDC--> [Keycloak]
      ^                                      |
-     |            (3) Identity Platform の ID トークン (JWT)
+     |     (3) ID トークン (roles / groups のカスタムクレーム入り)
      |                                      v
      +--(4) Authorization: Bearer <ID token>--> [バックエンド API]
                                                      |
-                                       (5) firebase-admin で署名検証
+                                    (5) 署名検証 + roles で認可判定
 ```
 
 1. フロントエンドが `oidc.keycloak` プロバイダでサインインを開始する
-2. Identity Platform が Keycloak の認可エンドポイントへリダイレクトし、Authorization Code
-   フローでトークンを取得する
-3. Identity Platform がアプリ用の ID トークン (JWT) を発行する
+2. Identity Platform が Keycloak へ Authorization Code フローでリダイレクトする
+3. Identity Platform がアプリ用の ID トークンを発行する。
+   ロール / グループはカスタムクレームとして同じトークンに載る
 4. フロントエンドはその ID トークンを `Authorization` ヘッダーでバックエンドへ送る
-5. バックエンドは firebase-admin SDK で署名・issuer・audience・有効期限を検証する
+5. バックエンドは firebase-admin で署名を検証し、`roles` クレームで認可判定する
 
-Keycloak のロールは Identity Platform の ID トークンには自動では載りません。
-本サンプルでは `POST /api/sync-roles` で Keycloak の ID トークンをバックエンドが検証し、
-ロールをカスタムクレームとして書き戻します (詳細は [docs/architecture.md](docs/architecture.md))。
+## ロールとグループ
+
+Identity Platform には「ロール」「グループ」という組み込みのエンティティがありません。
+本サンプルではアプリ側でマスタを定義し (`backend/src/roles.ts`)、
+ユーザーへの割り当てを **カスタムクレーム** (`setCustomUserClaims`) で保存します。
+
+```ts
+export const APP_ROLES = ['app-admin', 'app-editor', 'app-viewer'] as const;
+
+export const APP_GROUPS = {
+  'platform-admins': ['app-admin', 'app-editor'],
+  engineering: ['app-editor'],
+  everyone: ['app-viewer'],
+};
+```
+
+- ロールを直接付与しても、グループで束ねてもよい
+- 保存時に両者を合成した **実効ロール** を計算し、`roles` クレームとして書き込む
+- 認可判定側 (`requireRole()`) は `roles` だけを見ればよい
+
+保存されるクレームの例:
+
+```json
+{ "roles": ["app-editor", "app-viewer"], "groups": ["engineering"], "updatedAt": "..." }
+```
+
+> カスタムクレームは合計 **1000 バイト**までです。バックエンドは書き込み前にサイズを検証します。
+> ロールが多い / 頻繁に変わる場合は Firestore などをマスタにする方式を検討してください
+> ([docs/architecture.md](docs/architecture.md) 参照)。
 
 ## 前提
 
@@ -60,8 +97,10 @@ make keycloak-up          # http://localhost:8080 (admin / admin)
 | realm | `idp-labs` |
 | クライアント | `gcp-identity-platform` (confidential / standard flow) |
 | クライアントシークレット | `local-dev-secret-change-me` |
-| ユーザー | `alice` / `password` (`app-admin`, `app-user`) |
-| ユーザー | `bob` / `password` (`app-user`) |
+| ユーザー | `alice` / `password` |
+| ユーザー | `bob` / `password` |
+
+realm にはロールを定義していません (認証のみを担当するため)。
 
 ローカル Keycloak を公開する場合の例:
 
@@ -91,6 +130,9 @@ terraform apply
 - フロントエンド用 API キー (identitytoolkit のみに制限)
 - バックエンド用サービスアカウント (`roles/firebaseauth.admin`)
 
+> カスタムクレームの書き込みには `roles/firebaseauth.admin` が必要です。
+> ID トークンの検証だけなら IAM 権限は不要です。
+
 apply 後、Keycloak クライアントの **Valid redirect URIs** に次の値を登録します。
 
 ```bash
@@ -102,20 +144,35 @@ terraform output auth_handler_url
 
 ```bash
 cd backend
-cp .env.example .env      # GCP_PROJECT_ID / KEYCLOAK_ISSUER / KEYCLOAK_CLIENT_ID を編集
+cp .env.example .env      # GCP_PROJECT_ID を編集
 gcloud auth application-default login
 npm install
 npm run dev               # http://localhost:8081
 ```
 
-| エンドポイント | 認証 | 説明 |
+| エンドポイント | 必要な権限 | 説明 |
 | --- | --- | --- |
-| `GET /healthz` | 不要 | 稼働確認 |
-| `GET /api/me` | 必要 | 検証済み ID トークンの内容を返す |
-| `POST /api/sync-roles` | 必要 | Keycloak のロールをカスタムクレームへ同期 |
-| `GET /api/admin/users` | `app-admin` ロール | ユーザー一覧 |
+| `GET /healthz` | なし | 稼働確認 |
+| `GET /api/me` | 認証 | 検証済み ID トークンの内容 (roles / groups 含む) |
+| `POST /api/session/bootstrap` | 認証 | 初回サインイン時に既定グループを付与 |
+| `GET /api/roles` | 認証 | ロール / グループのマスタ定義 |
+| `GET /api/admin/users` | `app-admin` | ユーザー一覧と割り当て状況 |
+| `PUT /api/admin/users/:uid/roles` | `app-admin` | ロール / グループの割り当てを更新 |
 
-### 4. フロントエンドを起動する
+### 4. 最初の管理者を作る
+
+ロール付与 API 自体が `app-admin` を要求するため、1 人目だけは CLI で付与します。
+(対象ユーザーは 1 度サインインしてユーザーレコードが作られている必要があります)
+
+```bash
+cd backend
+npm run grant-role -- --email alice@example.com --roles app-admin
+npm run grant-role -- --email bob@example.com --groups engineering
+```
+
+付与後、対象ユーザーはブラウザで「ID トークンを強制更新」を押すか再サインインすると反映されます。
+
+### 5. フロントエンドを起動する
 
 ```bash
 cd frontend
@@ -125,26 +182,27 @@ npm install
 npm run dev               # http://localhost:5173
 ```
 
-「Keycloak でサインイン」から `alice / password` でログインすると、
-Keycloak → Identity Platform → バックエンド API までの一連の流れを確認できます。
-`alice` は `app-admin` ロールを持つため `GET /api/admin/users` も成功し、
-`bob` では 403 が返ります。
+`alice / password` でサインインすると、`app-admin` を持つ場合はユーザー一覧と
+ロール / グループ割り当て UI が使えます。チェックボックスを操作して保存すると、
+Identity Platform のカスタムクレームが更新されます。
 
 ## 動作確認のポイント
 
 ```bash
-# ID トークンの中身を確認する (ブラウザの devtools で取得したトークンを使用)
 curl -s http://localhost:8081/api/me -H "Authorization: Bearer $ID_TOKEN" | jq
 ```
 
 - `signInProvider` が `oidc.keycloak` になっていること
-- `roles` に Keycloak の realm ロールが入っていること (ロール同期後)
+- `roles` / `groups` に割り当てた値が入っていること
+- グループを付けると、そのグループが内包するロールが `roles` に展開されること
 
 ## 注意事項
 
+- **カスタムクレームは次に発行される ID トークンから反映されます。** 既存トークンは
+  最大 1 時間有効なので、即時反映したい場合はクライアントで `getIdToken(true)` を呼ぶか、
+  `REVOKE_ON_ROLE_CHANGE=true` でリフレッシュトークンを失効させます (要再サインイン)。
 - `keycloak/realm-export.json` のシークレットとパスワードは**ローカル検証専用**です。
   本番では必ず変更し、Secret Manager などで管理してください。
 - Terraform の state には OIDC クライアントシークレットが平文で保存されます。
   リモート state (GCS バックエンド) と適切なアクセス制御を使用してください。
 - 承認済みドメイン (`authorized_domains`) には、サインインを開始する本番ドメインを追加してください。
-

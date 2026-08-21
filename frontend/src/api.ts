@@ -8,26 +8,45 @@ export interface MeResponse {
   emailVerified: boolean;
   signInProvider?: string;
   roles: string[];
+  groups: string[];
   issuedAt: string;
   expiresAt: string;
 }
 
-export interface SyncRolesResponse {
+export interface BootstrapResponse {
   uid: string;
+  assigned: boolean;
   roles: string[];
+  groups: string[];
   refreshRequired: boolean;
 }
 
+export interface UserSummary {
+  uid: string;
+  email?: string;
+  displayName?: string;
+  disabled: boolean;
+  providers: string[];
+  roles: string[];
+  groups: string[];
+  rolesUpdatedAt?: string;
+  lastSignInAt?: string;
+}
+
 export interface AdminUsersResponse {
-  users: Array<{
-    uid: string;
-    email?: string;
-    displayName?: string;
-    disabled: boolean;
-    providers: string[];
-    roles: string[];
-    lastSignInAt?: string;
-  }>;
+  users: UserSummary[];
+  nextPageToken?: string;
+}
+
+export interface RoleCatalog {
+  roles: string[];
+  groups: Array<{ name: string; roles: string[] }>;
+}
+
+export interface AssignResponse {
+  user: UserSummary;
+  refreshRequired: boolean;
+  revoked: boolean;
 }
 
 export class ApiError extends Error {
@@ -74,11 +93,16 @@ async function request<T>(
 export const api = {
   me: (user: User, forceRefresh = false) => request<MeResponse>(user, '/api/me', {}, forceRefresh),
 
-  syncRoles: (user: User, keycloakIdToken: string) =>
-    request<SyncRolesResponse>(user, '/api/sync-roles', {
-      method: 'POST',
-      body: JSON.stringify({ keycloakIdToken }),
-    }),
+  bootstrap: (user: User) =>
+    request<BootstrapResponse>(user, '/api/session/bootstrap', { method: 'POST' }),
+
+  roleCatalog: (user: User) => request<RoleCatalog>(user, '/api/roles'),
 
   adminUsers: (user: User) => request<AdminUsersResponse>(user, '/api/admin/users'),
+
+  assignRoles: (user: User, uid: string, roles: string[], groups: string[]) =>
+    request<AssignResponse>(user, `/api/admin/users/${encodeURIComponent(uid)}/roles`, {
+      method: 'PUT',
+      body: JSON.stringify({ roles, groups }),
+    }),
 };

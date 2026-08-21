@@ -31,20 +31,13 @@ void setPersistence(auth, browserLocalPersistence);
 export function keycloakProvider(): OAuthProvider {
   const provider = new OAuthProvider(env.oidcProviderId);
 
-  // Keycloak の既定スコープ。roles クレームは realm のマッパーで id_token に載せている。
+  // 認証だけを Keycloak に任せる。ロール / グループは Identity Platform 側で管理するため、
+  // Keycloak のロールクレームは要求しない。
   provider.addScope('openid');
   provider.addScope('profile');
   provider.addScope('email');
 
   return provider;
-}
-
-/**
- * サインイン結果から Keycloak が発行した生の ID トークンを取り出す。
- * バックエンドはこのトークンを Keycloak の JWKS で検証してロールを読み取る。
- */
-export function keycloakIdTokenFrom(result: UserCredential): string | undefined {
-  return OAuthProvider.credentialFromResult(result)?.idToken ?? undefined;
 }
 
 export async function signInWithKeycloakPopup(): Promise<UserCredential> {

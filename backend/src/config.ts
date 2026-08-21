@@ -10,11 +10,6 @@ function required(name: string): string {
   return value;
 }
 
-function optional(name: string): string | undefined {
-  const value = process.env[name];
-  return value && value.length > 0 ? value : undefined;
-}
-
 export const config = {
   projectId: required('GCP_PROJECT_ID'),
   port: Number(process.env.PORT ?? 8081),
@@ -22,10 +17,11 @@ export const config = {
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean),
-  keycloak: {
-    issuer: optional('KEYCLOAK_ISSUER')?.replace(/\/$/, ''),
-    clientId: optional('KEYCLOAK_CLIENT_ID'),
-  },
+  /**
+   * ロール変更時に既存のリフレッシュトークンを失効させるか。
+   * true にすると変更が即座に反映される代わりに、対象ユーザーは再サインインが必要になる。
+   */
+  revokeOnRoleChange: process.env.REVOKE_ON_ROLE_CHANGE === 'true',
 } as const;
 
 export type Config = typeof config;

@@ -2,20 +2,19 @@ import type { NextFunction, Request, Response } from 'express';
 
 import { auth } from '../firebase.js';
 import { forbidden, unauthorized } from '../http-error.js';
+import { isAppGroup, isAppRole, type AppRole } from '../roles.js';
 import type { AuthenticatedUser } from '../types.js';
 
 const BEARER = /^Bearer (.+)$/i;
 
-function extractRoles(claims: Record<string, unknown>): string[] {
-  const roles = claims.roles;
-  return Array.isArray(roles) ? roles.filter((role): role is string => typeof role === 'string') : [];
-}
-
 /**
  * Authorization: Bearer <Identity Platform の ID トークン> を検証する。
  *
- * checkRevoked: true にするとトークン失効 (ユーザー無効化 / セッション破棄) も
- * 確認できますが、リクエストごとに Identity Platform への往復が発生します。
+ * ロール / グループは Identity Platform のカスタムクレームとして ID トークンに
+ * 埋め込まれているため、認可判定に IdP への問い合わせは不要。
+ *
+ * checkRevoked: true にするとトークン失効 (ユーザー無効化 / revokeRefreshTokens) も
+ * 検知できますが、リクエストごとに Identity Platform への往復が発生します。
  */
 export async function requireAuth(req: Request, _res: Response, next: NextFunction): Promise<void> {
   const header = req.header('authorization');
@@ -28,13 +27,15 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
 
   try {
     const token = await auth.verifyIdToken(match[1], /* checkRevoked */ true);
+    const claims = token as unknown as Record<string, unknown>;
 
     const user: AuthenticatedUser = {
       uid: token.uid,
       email: token.email,
       emailVerified: token.email_verified === true,
       signInProvider: token.firebase?.sign_in_provider,
-      roles: extractRoles(token as unknown as Record<string, unknown>),
+      roles: Array.isArray(claims.roles) ? (claims.roles.filter(isAppRole) as AppRole[]) : [],
+      groups: Array.isArray(claims.groups) ? claims.groups.filter(isAppGroup) : [],
       token,
     };
 
@@ -47,7 +48,7 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
 }
 
 /** 指定したロールのいずれかを持つことを要求する。requireAuth の後段で使う。 */
-export function requireRole(...allowed: string[]) {
+export function requireRole(...allowed: AppRole[]) {
   return (req: Request, _res: Response, next: NextFunction): void => {
     const user = req.user;
     if (!user) {

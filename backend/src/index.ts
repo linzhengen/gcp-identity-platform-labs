@@ -4,10 +4,10 @@ import cors from 'cors';
 import express, { type NextFunction, type Request, type Response } from 'express';
 
 import { config } from './config.js';
-import { auth } from './firebase.js';
-import { HttpError } from './http-error.js';
+import { HttpError, badRequest } from './http-error.js';
 import { requireAuth, requireRole } from './middleware/auth.js';
-import { keycloakConfigured, rolesFromClaims, verifyKeycloakIdToken } from './keycloak.js';
+import { APP_GROUPS, APP_ROLES, effectiveRoles } from './roles.js';
+import { assignRoles, ensureDefaultGroups, listUsers } from './users.js';
 
 const app = express();
 
@@ -15,7 +15,7 @@ app.use(express.json({ limit: '64kb' }));
 app.use(
   cors({
     origin: config.corsOrigins,
-    methods: ['GET', 'POST', 'OPTIONS'],
+    methods: ['GET', 'POST', 'PUT', 'OPTIONS'],
     allowedHeaders: ['Authorization', 'Content-Type'],
     maxAge: 600,
   }),
@@ -25,15 +25,11 @@ app.use(
 // 認証不要
 // ---------------------------------------------------------------------------
 app.get('/healthz', (_req, res) => {
-  res.json({
-    status: 'ok',
-    projectId: config.projectId,
-    keycloakRoleSync: keycloakConfigured,
-  });
+  res.json({ status: 'ok', projectId: config.projectId });
 });
 
 // ---------------------------------------------------------------------------
-// 認証必須: ID トークンから読み取れる情報をそのまま返す
+// 認証必須
 // ---------------------------------------------------------------------------
 app.get('/api/me', requireAuth, (req: Request, res: Response) => {
   const user = req.user!;
@@ -44,60 +40,76 @@ app.get('/api/me', requireAuth, (req: Request, res: Response) => {
     emailVerified: user.emailVerified,
     signInProvider: user.signInProvider,
     roles: user.roles,
+    groups: user.groups,
     issuedAt: new Date(user.token.iat * 1000).toISOString(),
     expiresAt: new Date(user.token.exp * 1000).toISOString(),
   });
 });
 
-// ---------------------------------------------------------------------------
-// 認証必須: Keycloak のロールを Identity Platform のカスタムクレームへ同期
-//
-// フロントエンドはサインイン直後に取得した Keycloak の ID トークンを送る。
-// バックエンドは Keycloak の JWKS で検証したうえでロールを取り出し、
-// Identity Platform のユーザーにカスタムクレームとして書き込む。
-// クライアントは書き込み後に getIdToken(true) で新しいトークンを取り直す。
-// ---------------------------------------------------------------------------
-app.post('/api/sync-roles', requireAuth, async (req: Request, res: Response) => {
+/**
+ * 初回サインイン時に既定グループを付与する。
+ * まだロール / グループのクレームを持たないユーザーだけが対象。
+ * 付与された場合は refreshRequired: true を返し、クライアント側で
+ * getIdToken(true) を呼んでもらう。
+ */
+app.post('/api/session/bootstrap', requireAuth, async (req: Request, res: Response) => {
   const user = req.user!;
-  const keycloakIdToken = (req.body as { keycloakIdToken?: unknown } | undefined)?.keycloakIdToken;
-
-  if (typeof keycloakIdToken !== 'string') {
-    throw new HttpError(400, 'body に keycloakIdToken (文字列) が必要です。', 'invalid_argument');
-  }
-
-  const claims = await verifyKeycloakIdToken(keycloakIdToken);
-  const roles = rolesFromClaims(claims);
-
-  await auth.setCustomUserClaims(user.uid, {
-    roles,
-    keycloakSub: claims.sub,
-    rolesSyncedAt: new Date().toISOString(),
-  });
+  const assigned = await ensureDefaultGroups(user.uid);
 
   res.json({
     uid: user.uid,
-    roles,
-    // クライアントは true を受け取ったら ID トークンを強制リフレッシュする
-    refreshRequired: true,
+    assigned: assigned !== null,
+    roles: assigned?.roles ?? user.roles,
+    groups: assigned?.groups ?? user.groups,
+    refreshRequired: assigned !== null,
   });
 });
 
 // ---------------------------------------------------------------------------
-// 認証 + ロール必須
+// ロール / グループのマスタ定義
 // ---------------------------------------------------------------------------
-app.get('/api/admin/users', requireAuth, requireRole('app-admin'), async (_req, res) => {
-  const { users } = await auth.listUsers(20);
+app.get('/api/roles', requireAuth, (_req, res) => {
+  res.json({
+    roles: APP_ROLES,
+    groups: Object.entries(APP_GROUPS).map(([name, roles]) => ({ name, roles })),
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 管理者専用: Identity Platform 上のロール / グループを操作する
+// ---------------------------------------------------------------------------
+app.get('/api/admin/users', requireAuth, requireRole('app-admin'), async (req, res) => {
+  const pageToken = typeof req.query.pageToken === 'string' ? req.query.pageToken : undefined;
+  res.json(await listUsers(50, pageToken));
+});
+
+app.put('/api/admin/users/:uid/roles', requireAuth, requireRole('app-admin'), async (req, res) => {
+  const actor = req.user!;
+  const uid = String(req.params.uid ?? '');
+  const body = (req.body ?? {}) as { roles?: unknown; groups?: unknown };
+
+  if (!uid) {
+    throw badRequest('uid が指定されていません。');
+  }
+
+  // 自分自身から app-admin を外して締め出されるのを防ぐ
+  if (uid === actor.uid) {
+    const next = effectiveRoles(
+      Array.isArray(body.roles) ? (body.roles as string[]) : [],
+      Array.isArray(body.groups) ? (body.groups as string[]) : [],
+    );
+    if (!next.includes('app-admin')) {
+      throw badRequest('自分自身から app-admin ロールを外すことはできません。');
+    }
+  }
+
+  const updated = await assignRoles(uid, body);
 
   res.json({
-    users: users.map((record) => ({
-      uid: record.uid,
-      email: record.email,
-      displayName: record.displayName,
-      disabled: record.disabled,
-      providers: record.providerData.map((provider) => provider.providerId),
-      roles: (record.customClaims?.roles as string[] | undefined) ?? [],
-      lastSignInAt: record.metadata.lastSignInTime,
-    })),
+    user: updated,
+    // カスタムクレームは新しい ID トークンにしか載らない
+    refreshRequired: true,
+    revoked: config.revokeOnRoleChange,
   });
 });
 
@@ -114,13 +126,21 @@ app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
     return;
   }
 
+  // firebase-admin が投げるエラーはコードを持つ
+  const code = (error as { code?: string } | null)?.code;
+  if (code === 'auth/user-not-found') {
+    res.status(404).json({ error: { code, message: '指定されたユーザーが存在しません。' } });
+    return;
+  }
+
   console.error('[unhandled]', error);
   res.status(500).json({ error: { code: 'internal', message: '内部エラーが発生しました。' } });
 });
 
 app.listen(config.port, () => {
   console.log(`backend listening on http://localhost:${config.port}`);
-  console.log(`  project        : ${config.projectId}`);
-  console.log(`  cors origins   : ${config.corsOrigins.join(', ')}`);
-  console.log(`  keycloak sync  : ${keycloakConfigured ? 'enabled' : 'disabled'}`);
+  console.log(`  project      : ${config.projectId}`);
+  console.log(`  cors origins : ${config.corsOrigins.join(', ')}`);
+  console.log(`  roles        : ${APP_ROLES.join(', ')}`);
+  console.log(`  groups       : ${Object.keys(APP_GROUPS).join(', ')}`);
 });

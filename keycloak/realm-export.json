@@ -9,24 +9,11 @@
   "resetPasswordAllowed": true,
   "editUsernameAllowed": false,
   "accessTokenLifespan": 300,
-  "roles": {
-    "realm": [
-      {
-        "name": "app-admin",
-        "description": "サンプルアプリの管理者ロール"
-      },
-      {
-        "name": "app-user",
-        "description": "サンプルアプリの一般ユーザーロール"
-      }
-    ]
-  },
-  "defaultRoles": ["offline_access", "uma_authorization", "app-user"],
   "clients": [
     {
       "clientId": "gcp-identity-platform",
       "name": "GCP Identity Platform",
-      "description": "Google Cloud Identity Platform から利用する OIDC クライアント",
+      "description": "Google Cloud Identity Platform から利用する OIDC クライアント (認証のみ)",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
@@ -40,31 +27,18 @@
         "https://*.firebaseapp.com/__/auth/handler",
         "http://localhost:5173/*"
       ],
-      "webOrigins": ["+"],
+      "webOrigins": [
+        "+"
+      ],
       "attributes": {
         "post.logout.redirect.uris": "http://localhost:5173/*"
       },
       "defaultClientScopes": [
         "web-origins",
         "profile",
-        "roles",
         "email"
       ],
       "protocolMappers": [
-        {
-          "name": "realm roles to id_token",
-          "protocol": "openid-connect",
-          "protocolMapper": "oidc-usermodel-realm-role-mapper",
-          "consentRequired": false,
-          "config": {
-            "multivalued": "true",
-            "claim.name": "roles",
-            "jsonType.label": "String",
-            "id.token.claim": "true",
-            "access.token.claim": "true",
-            "userinfo.token.claim": "true"
-          }
-        },
         {
           "name": "email",
           "protocol": "openid-connect",
@@ -96,8 +70,7 @@
           "value": "password",
           "temporary": false
         }
-      ],
-      "realmRoles": ["app-user", "app-admin"]
+      ]
     },
     {
       "username": "bob",
@@ -112,8 +85,7 @@
           "value": "password",
           "temporary": false
         }
-      ],
-      "realmRoles": ["app-user"]
+      ]
     }
   ]
 }

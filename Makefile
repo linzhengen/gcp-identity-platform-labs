@@ -29,3 +29,6 @@ backend: ## バックエンドを開発モードで起動 (http://localhost:8081
 
 frontend: ## フロントエンドを開発モードで起動 (http://localhost:5173)
 	cd frontend && npm run dev
+
+grant-admin: ## 最初の管理者を作る: make grant-admin EMAIL=alice@example.com
+	cd backend && npm run grant-role -- --email $(EMAIL) --roles app-admin
