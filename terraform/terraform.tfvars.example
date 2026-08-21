@@ -1,0 +1,14 @@
+project_id = "my-gcp-project"
+region     = "asia-northeast1"
+
+# Keycloak realm の issuer。Google 側から到達できる公開 URL が必要です。
+# ローカルの Keycloak を使う場合は ngrok などで公開してその URL を指定します。
+oidc_issuer    = "https://keycloak.example.com/realms/idp-labs"
+oidc_client_id = "gcp-identity-platform"
+
+# シークレットはファイルに書かず環境変数で渡すことを推奨:
+#   export TF_VAR_oidc_client_secret="..."
+# oidc_client_secret = "..."
+
+authorized_domains        = ["localhost"]
+browser_api_key_referrers = ["http://localhost:5173/*"]

@@ -1,0 +1,31 @@
+SHELL := /bin/bash
+
+.PHONY: help keycloak-up keycloak-down tf-init tf-plan tf-apply backend frontend install
+
+help: ## 利用できるターゲット一覧
+	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
+
+install: ## backend / frontend の依存関係をインストール
+	cd backend && npm install
+	cd frontend && npm install
+
+keycloak-up: ## ローカル Keycloak を起動 (http://localhost:8080, admin/admin)
+	docker compose -f keycloak/docker-compose.yml up -d
+
+keycloak-down: ## ローカル Keycloak を停止
+	docker compose -f keycloak/docker-compose.yml down -v
+
+tf-init: ## Terraform 初期化
+	cd terraform && terraform init
+
+tf-plan: ## Terraform plan
+	cd terraform && terraform plan
+
+tf-apply: ## Terraform apply
+	cd terraform && terraform apply
+
+backend: ## バックエンドを開発モードで起動 (http://localhost:8081)
+	cd backend && npm run dev
+
+frontend: ## フロントエンドを開発モードで起動 (http://localhost:5173)
+	cd frontend && npm run dev
