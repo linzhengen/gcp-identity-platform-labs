@@ -105,7 +105,7 @@ terraform output tenant_id      # 例: customer-a-xxxxx
 ## 前提
 
 - 課金が有効な GCP プロジェクト (Identity Platform は課金必須)
-- `gcloud` CLI / Terraform >= 1.6 / Node.js >= 20 / Docker
+- `gcloud` CLI / Terraform >= 1.15 / Node.js >= 20 / Docker
 - **Keycloak が公開 URL で到達できること。** Identity Platform は Google 側のサーバーから
   `<issuer>/.well-known/openid-configuration` とトークンエンドポイントへアクセスするため、
   `http://localhost:8080` は issuer に指定できません。ローカルの Keycloak を使う場合は
@@ -152,7 +152,10 @@ terraform plan
 terraform apply
 ```
 
-プロバイダのバージョンは `.terraform.lock.hcl` で固定しています (google 6.50.0 で検証済み)。
+プロバイダのバージョンは `.terraform.lock.hcl` で固定しています
+(Terraform 1.15.9 / google provider 7.45.0 で `validate` と `plan` を検証済み)。
+ロックファイルには linux / macOS (Intel・Apple Silicon) / Windows のチェックサムを含めているため、
+どの環境でも `terraform init` がそのまま通ります。
 
 作成されるもの:
 
