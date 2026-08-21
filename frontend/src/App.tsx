@@ -168,6 +168,12 @@ export default function App() {
         <h1>Identity Platform × Keycloak</h1>
         <p className="muted">
           認証: <code>{env.oidcProviderId}</code> / 認可: Identity Platform のカスタムクレーム
+          {env.tenantId ? (
+            <>
+              {' '}
+              / テナント: <code>{env.tenantId}</code>
+            </>
+          ) : null}
         </p>
       </header>
 
@@ -188,6 +194,8 @@ export default function App() {
               <dd>{user.email ?? '(なし)'}</dd>
               <dt>プロバイダ</dt>
               <dd>{user.providerData.map((p) => p.providerId).join(', ')}</dd>
+              <dt>テナント</dt>
+              <dd>{user.tenantId ?? '(なし / プロジェクト直下)'}</dd>
               <dt>ロール</dt>
               <dd>{me?.roles.join(', ') || '(なし)'}</dd>
               <dt>グループ</dt>

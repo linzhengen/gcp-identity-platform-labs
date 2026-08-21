@@ -25,6 +25,11 @@ const app = initializeApp({
 
 export const auth = getAuth(app);
 
+// マルチテナントを使う場合は、サインイン前にテナントを指定する。
+// 以降の signIn / currentUser はすべてこのテナントのユーザー空間で解決される。
+// null (既定) のときはプロジェクト直下のユーザーになる。
+auth.tenantId = env.tenantId ?? null;
+
 void setPersistence(auth, browserLocalPersistence);
 
 /** Terraform で作成した OIDC プロバイダ (例: oidc.keycloak) */

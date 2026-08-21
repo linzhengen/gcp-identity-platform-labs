@@ -73,6 +73,35 @@ export const APP_GROUPS = {
 > ロールが多い / 頻繁に変わる場合は Firestore などをマスタにする方式を検討してください
 > ([docs/architecture.md](docs/architecture.md) 参照)。
 
+## マルチテナント (任意)
+
+`terraform` の `use_tenant = true` で、OIDC プロバイダをプロジェクト直下ではなく
+**テナント**配下に登録できます。テナントはユーザー空間と IdP 設定を分離する仕組みで、
+B2B (顧客ごとに認証を分ける) 向けの機能です。
+
+```hcl
+# terraform.tfvars
+use_tenant          = true
+tenant_display_name = "Customer A"
+```
+
+```bash
+terraform output tenant_id      # 例: customer-a-xxxxx
+# backend/.env  : TENANT_ID=customer-a-xxxxx
+# frontend/.env : VITE_TENANT_ID=customer-a-xxxxx
+```
+
+有効にすると:
+
+- フロントエンドはサインイン前に `auth.tenantId` を設定する
+- バックエンドは `tenantManager().authForTenant(id)` 経由で検証する
+  (プロジェクトレベルの `verifyIdToken()` は**他テナントのトークンも通してしまう**ため)
+- ロール / グループの持ち方は変わりません (テナント内ユーザーのカスタムクレーム)
+
+**テナントはロールの代替ではありません。** UID もテナントごとに独立し、既存の
+非テナントユーザーを後からテナントへ移す手段はないので、使うかどうかは最初に決めてください。
+詳細は [docs/architecture.md](docs/architecture.md#6-マルチテナント-任意) を参照。
+
 ## 前提
 
 - 課金が有効な GCP プロジェクト (Identity Platform は課金必須)
@@ -159,6 +188,8 @@ npm run dev               # http://localhost:8081
 | `GET /api/admin/users` | `app-admin` | ユーザー一覧と割り当て状況 |
 | `PUT /api/admin/users/:uid/roles` | `app-admin` | ロール / グループの割り当てを更新 |
 
+`TENANT_ID` を設定すると、すべてのユーザー操作がそのテナント配下に限定されます。
+
 ### 4. 最初の管理者を作る
 
 ロール付与 API 自体が `app-admin` を要求するため、1 人目だけは CLI で付与します。
@@ -206,3 +237,4 @@ curl -s http://localhost:8081/api/me -H "Authorization: Bearer $ID_TOKEN" | jq
 - Terraform の state には OIDC クライアントシークレットが平文で保存されます。
   リモート state (GCS バックエンド) と適切なアクセス制御を使用してください。
 - 承認済みドメイン (`authorized_domains`) には、サインインを開始する本番ドメインを追加してください。
+  テナントを使う場合も、この設定は親プロジェクトから継承されます。

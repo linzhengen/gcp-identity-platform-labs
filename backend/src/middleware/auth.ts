@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 
-import { auth } from '../firebase.js';
+import { userAuth } from '../firebase.js';
 import { forbidden, unauthorized } from '../http-error.js';
 import { isAppGroup, isAppRole, type AppRole } from '../roles.js';
 import type { AuthenticatedUser } from '../types.js';
@@ -26,7 +26,7 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
   }
 
   try {
-    const token = await auth.verifyIdToken(match[1], /* checkRevoked */ true);
+    const token = await userAuth.verifyIdToken(match[1], /* checkRevoked */ true);
     const claims = token as unknown as Record<string, unknown>;
 
     const user: AuthenticatedUser = {
@@ -34,6 +34,7 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
       email: token.email,
       emailVerified: token.email_verified === true,
       signInProvider: token.firebase?.sign_in_provider,
+      tenantId: token.firebase?.tenant,
       roles: Array.isArray(claims.roles) ? (claims.roles.filter(isAppRole) as AppRole[]) : [],
       groups: Array.isArray(claims.groups) ? claims.groups.filter(isAppGroup) : [],
       token,

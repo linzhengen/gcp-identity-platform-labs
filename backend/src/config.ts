@@ -10,8 +10,18 @@ function required(name: string): string {
   return value;
 }
 
+function optional(name: string): string | undefined {
+  const value = process.env[name];
+  return value && value.length > 0 ? value : undefined;
+}
+
 export const config = {
   projectId: required('GCP_PROJECT_ID'),
+  /**
+   * マルチテナントを使う場合のテナント ID (terraform output tenant_id)。
+   * 未設定ならプロジェクト直下のユーザーを対象にする。
+   */
+  tenantId: optional('TENANT_ID'),
   port: Number(process.env.PORT ?? 8081),
   corsOrigins: (process.env.CORS_ORIGINS ?? 'http://localhost:5173')
     .split(',')

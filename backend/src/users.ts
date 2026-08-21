@@ -1,6 +1,6 @@
 import type { UserRecord } from 'firebase-admin/auth';
 
-import { auth } from './firebase.js';
+import { userAuth } from './firebase.js';
 import { config } from './config.js';
 import { badRequest } from './http-error.js';
 import {
@@ -51,7 +51,7 @@ export function toSummary(record: UserRecord): UserSummary {
 }
 
 export async function listUsers(limit = 50, pageToken?: string) {
-  const result = await auth.listUsers(limit, pageToken);
+  const result = await userAuth.listUsers(limit, pageToken);
   return {
     users: result.users.map(toSummary),
     nextPageToken: result.pageToken,
@@ -85,26 +85,26 @@ export async function assignRoles(
     );
   }
 
-  const record = await auth.getUser(uid);
+  const record = await userAuth.getUser(uid);
   const existing = (record.customClaims ?? {}) as Record<string, unknown>;
   const roleClaims = buildRoleClaims(roles, groups);
 
   const merged = { ...existing, ...roleClaims };
   assertClaimsSize(merged);
 
-  await auth.setCustomUserClaims(uid, merged);
+  await userAuth.setCustomUserClaims(uid, merged);
 
   if (config.revokeOnRoleChange) {
     // 既存の ID トークンを即座に無効化する。クライアントは再サインインが必要。
-    await auth.revokeRefreshTokens(uid);
+    await userAuth.revokeRefreshTokens(uid);
   }
 
-  return toSummary(await auth.getUser(uid));
+  return toSummary(await userAuth.getUser(uid));
 }
 
 /** 初回サインイン時に既定グループを付与する (未設定のユーザーのみ)。 */
 export async function ensureDefaultGroups(uid: string): Promise<UserSummary | null> {
-  const record = await auth.getUser(uid);
+  const record = await userAuth.getUser(uid);
   const claims = (record.customClaims ?? {}) as Record<string, unknown>;
 
   if (Array.isArray(claims.roles) || Array.isArray(claims.groups)) {
@@ -115,8 +115,8 @@ export async function ensureDefaultGroups(uid: string): Promise<UserSummary | nu
   const merged = { ...claims, ...roleClaims };
   assertClaimsSize(merged);
 
-  await auth.setCustomUserClaims(uid, merged);
-  return toSummary(await auth.getUser(uid));
+  await userAuth.setCustomUserClaims(uid, merged);
+  return toSummary(await userAuth.getUser(uid));
 }
 
 function normalizeList(value: unknown, field: string): string[] {

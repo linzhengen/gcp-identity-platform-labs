@@ -25,7 +25,7 @@ app.use(
 // 認証不要
 // ---------------------------------------------------------------------------
 app.get('/healthz', (_req, res) => {
-  res.json({ status: 'ok', projectId: config.projectId });
+  res.json({ status: 'ok', projectId: config.projectId, tenantId: config.tenantId ?? null });
 });
 
 // ---------------------------------------------------------------------------
@@ -39,6 +39,7 @@ app.get('/api/me', requireAuth, (req: Request, res: Response) => {
     email: user.email,
     emailVerified: user.emailVerified,
     signInProvider: user.signInProvider,
+    tenantId: user.tenantId,
     roles: user.roles,
     groups: user.groups,
     issuedAt: new Date(user.token.iat * 1000).toISOString(),
@@ -141,6 +142,7 @@ app.listen(config.port, () => {
   console.log(`backend listening on http://localhost:${config.port}`);
   console.log(`  project      : ${config.projectId}`);
   console.log(`  cors origins : ${config.corsOrigins.join(', ')}`);
+  console.log(`  tenant       : ${config.tenantId ?? '(none / project-level)'}`);
   console.log(`  roles        : ${APP_ROLES.join(', ')}`);
   console.log(`  groups       : ${Object.keys(APP_GROUPS).join(', ')}`);
 });

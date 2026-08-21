@@ -12,3 +12,9 @@ oidc_client_id = "gcp-identity-platform"
 
 authorized_domains        = ["localhost"]
 browser_api_key_referrers = ["http://localhost:5173/*"]
+
+# マルチテナントを使う場合 (B2B 用途)。
+# true にすると OIDC はテナント配下に登録され、backend/frontend にも
+# TENANT_ID / VITE_TENANT_ID の設定が必要になります。
+# use_tenant          = true
+# tenant_display_name = "Customer A"

@@ -92,3 +92,25 @@ variable "browser_api_key_referrers" {
   type        = list(string)
   default     = ["http://localhost:5173/*"]
 }
+
+# ---------------------------------------------------------------------------
+# マルチテナント (任意)
+# ---------------------------------------------------------------------------
+variable "use_tenant" {
+  description = <<-EOT
+    true にすると OIDC プロバイダをプロジェクト直下ではなくテナント配下に登録します。
+    テナントはユーザー空間と IdP 設定を分離する仕組みで、B2B 用途向けです。
+    ロール / グループの管理方法は変わりません (テナント内ユーザーのカスタムクレーム)。
+
+    注意: 既存の非テナントユーザーをテナントへ移行する手段はないため、
+    使うかどうかは最初に決めてください。
+  EOT
+  type        = bool
+  default     = false
+}
+
+variable "tenant_display_name" {
+  description = "テナントの表示名 (use_tenant = true のときのみ使用)。"
+  type        = string
+  default     = "Customer A"
+}

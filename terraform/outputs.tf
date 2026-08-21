@@ -5,7 +5,15 @@ output "project_id" {
 
 output "oidc_provider_id" {
   description = "フロントエンドで new OAuthProvider() に渡すプロバイダ ID。"
-  value       = google_identity_platform_oauth_idp_config.keycloak.name
+  value       = local.oidc_provider_id
+}
+
+output "tenant_id" {
+  description = <<-EOT
+    テナント ID (use_tenant = false のときは null)。
+    フロントエンドの VITE_TENANT_ID、バックエンドの TENANT_ID に設定します。
+  EOT
+  value       = local.tenant_id
 }
 
 output "auth_handler_url" {
@@ -36,7 +44,8 @@ output "frontend_env" {
     VITE_FIREBASE_API_KEY=${var.create_browser_api_key ? google_apikeys_key.browser[0].key_string : "<console から取得>"}
     VITE_FIREBASE_AUTH_DOMAIN=${var.project_id}.firebaseapp.com
     VITE_GCP_PROJECT_ID=${var.project_id}
-    VITE_OIDC_PROVIDER_ID=${google_identity_platform_oauth_idp_config.keycloak.name}
+    VITE_OIDC_PROVIDER_ID=${local.oidc_provider_id}
+    VITE_TENANT_ID=${local.tenant_id == null ? "" : local.tenant_id}
     VITE_API_BASE_URL=http://localhost:8081
   EOT
 }

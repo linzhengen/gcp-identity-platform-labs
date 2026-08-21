@@ -9,6 +9,8 @@ export interface AuthenticatedUser {
   emailVerified: boolean;
   /** サインインに使われたプロバイダ (例: oidc.keycloak) */
   signInProvider?: string;
+  /** マルチテナント利用時のテナント ID (未使用なら undefined) */
+  tenantId?: string;
   /** カスタムクレームで管理しているアプリケーションロール (実効ロール) */
   roles: AppRole[];
   /** カスタムクレームで管理しているグループ */

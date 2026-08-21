@@ -8,7 +8,7 @@
  *   npm run grant-role -- --uid abc123 --groups platform-admins
  *   npm run grant-role -- --email bob@example.com --roles ""      # 全解除
  */
-import { auth } from '../firebase.js';
+import { userAuth } from '../firebase.js';
 import { APP_GROUPS, APP_ROLES } from '../roles.js';
 import { assignRoles } from '../users.js';
 
@@ -55,7 +55,7 @@ async function main(): Promise<void> {
 
   if (!email && !uid) usage();
 
-  const record = uid ? await auth.getUser(uid) : await auth.getUserByEmail(email!);
+  const record = uid ? await userAuth.getUser(uid) : await userAuth.getUserByEmail(email!);
   const updated = await assignRoles(record.uid, {
     roles: parseList(args.get('roles')),
     groups: parseList(args.get('groups')),
