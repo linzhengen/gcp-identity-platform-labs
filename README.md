@@ -148,8 +148,11 @@ cd terraform
 cp terraform.tfvars.example terraform.tfvars   # project_id と oidc_issuer を編集
 export TF_VAR_oidc_client_secret='local-dev-secret-change-me'
 terraform init
+terraform plan
 terraform apply
 ```
+
+プロバイダのバージョンは `.terraform.lock.hcl` で固定しています (google 6.50.0 で検証済み)。
 
 作成されるもの:
 

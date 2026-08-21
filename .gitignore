@@ -12,8 +12,8 @@ build/
 *-service-account*.json
 
 # terraform
+# .terraform.lock.hcl は意図的にコミットする (プロバイダのバージョンを固定するため)
 .terraform/
-.terraform.lock.hcl
 *.tfstate
 *.tfstate.*
 terraform.tfvars
