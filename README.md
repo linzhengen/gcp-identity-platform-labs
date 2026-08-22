@@ -21,7 +21,7 @@ Identity Platform のユーザーレコードに割り当てを保存します�
 ├── keycloak/    ローカル検証用 Keycloak + realm インポート定義 (認証のみ)
 ├── backend/     ID トークン検証 + ロール / グループ管理 API
 ├── frontend/    サインイン画面 + ロール割り当て UI
-└── docs/        アーキテクチャと本番運用のメモ
+└── docs/        アーキテクチャ / 料金のメモ
 ```
 
 ## 全体の流れ
@@ -101,6 +101,20 @@ terraform output tenant_id      # 例: customer-a-xxxxx
 **テナントはロールの代替ではありません。** UID もテナントごとに独立し、既存の
 非テナントユーザーを後からテナントへ移す手段はないので、使うかどうかは最初に決めてください。
 詳細は [docs/architecture.md](docs/architecture.md#6-マルチテナント-任意) を参照。
+
+## 料金
+
+Identity Platform は認証方式によって料金の Tier が分かれます。
+**OIDC / SAML は Tier 2 で、無料枠が 50 MAU、超過分は $0.015/MAU (定額)** です。
+メールやソーシャルの Tier 1 (無料枠 50,000 MAU) とは無料枠が 1,000 倍違うため、
+Keycloak 連携を採用する場合はここを最初に確認してください。
+
+| | 無料枠 | 超過分 |
+| --- | --- | --- |
+| Tier 1 (メール / 電話 / 匿名 / ソーシャル) | 50,000 MAU | $0.0055 〜 $0.0025 |
+| **Tier 2 (OIDC / SAML)** | **50 MAU** | **$0.015** |
+
+詳細は [docs/pricing.md](docs/pricing.md) を参照してください。
 
 ## 前提
 
