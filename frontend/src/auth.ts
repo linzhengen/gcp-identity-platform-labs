@@ -9,28 +9,48 @@ import {
   signInWithPopup,
   signInWithRedirect,
   signOut,
+  type Auth,
   type User,
   type UserCredential,
 } from 'firebase/auth';
 
 import { env } from './env';
 
-// Identity Platform は Firebase Web SDK の Auth と同じエンドポイントを使う。
-// Firebase プロジェクトでなくても apiKey / authDomain / projectId だけで動作する。
-const app = initializeApp({
-  apiKey: env.apiKey,
-  authDomain: env.authDomain,
-  projectId: env.projectId,
-});
+let cached: Auth | undefined;
 
-export const auth = getAuth(app);
+/**
+ * Identity Platform の Auth を遅延初期化する。
+ *
+ * IAP モード (VITE_AUTH_MODE=iap) では画面は IAP のセッションで認証済みなので、
+ * ブラウザから Identity Platform へ接続しない。API キーなどの設定も無い前提なので、
+ * モジュールの読み込み時ではなく実際にサインインを使うときに初期化する。
+ */
+export function auth(): Auth {
+  if (!cached) {
+    if (env.authMode !== 'bearer') {
+      throw new Error('IAP モードではブラウザから直接サインインしません。');
+    }
 
-// マルチテナントを使う場合は、サインイン前にテナントを指定する。
-// 以降の signIn / currentUser はすべてこのテナントのユーザー空間で解決される。
-// null (既定) のときはプロジェクト直下のユーザーになる。
-auth.tenantId = env.tenantId ?? null;
+    // Identity Platform は Firebase Web SDK の Auth と同じエンドポイントを使う。
+    // Firebase プロジェクトでなくても apiKey / authDomain / projectId だけで動作する。
+    const app = initializeApp({
+      apiKey: env.apiKey,
+      authDomain: env.authDomain,
+      projectId: env.projectId,
+    });
 
-void setPersistence(auth, browserLocalPersistence);
+    cached = getAuth(app);
+
+    // マルチテナントを使う場合は、サインイン前にテナントを指定する。
+    // 以降の signIn / currentUser はすべてこのテナントのユーザー空間で解決される。
+    // null (既定) のときはプロジェクト直下のユーザーになる。
+    cached.tenantId = env.tenantId ?? null;
+
+    void setPersistence(cached, browserLocalPersistence);
+  }
+
+  return cached;
+}
 
 /** Terraform で作成した OIDC プロバイダ (例: oidc.keycloak) */
 export function keycloakProvider(): OAuthProvider {
@@ -46,22 +66,22 @@ export function keycloakProvider(): OAuthProvider {
 }
 
 export async function signInWithKeycloakPopup(): Promise<UserCredential> {
-  return signInWithPopup(auth, keycloakProvider());
+  return signInWithPopup(auth(), keycloakProvider());
 }
 
 /** ポップアップがブロックされる環境向けのフォールバック。 */
 export async function signInWithKeycloakRedirect(): Promise<void> {
-  await signInWithRedirect(auth, keycloakProvider());
+  await signInWithRedirect(auth(), keycloakProvider());
 }
 
 export async function consumeRedirectResult(): Promise<UserCredential | null> {
-  return getRedirectResult(auth);
+  return getRedirectResult(auth());
 }
 
 export async function logout(): Promise<void> {
-  await signOut(auth);
+  await signOut(auth());
 }
 
 export function watchUser(callback: (user: User | null) => void): () => void {
-  return onAuthStateChanged(auth, callback);
+  return onAuthStateChanged(auth(), callback);
 }

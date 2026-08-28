@@ -2,6 +2,7 @@ import './types.js';
 
 import cors from 'cors';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import { resolve } from 'node:path';
 
 import { config } from './config.js';
 import { HttpError, badRequest } from './http-error.js';
@@ -25,7 +26,12 @@ app.use(
 // 認証不要
 // ---------------------------------------------------------------------------
 app.get('/healthz', (_req, res) => {
-  res.json({ status: 'ok', projectId: config.projectId, tenantId: config.tenantId ?? null });
+  res.json({
+    status: 'ok',
+    projectId: config.projectId,
+    tenantId: config.tenantId ?? null,
+    authMode: config.authMode,
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -42,8 +48,18 @@ app.get('/api/me', requireAuth, (req: Request, res: Response) => {
     tenantId: user.tenantId,
     roles: user.roles,
     groups: user.groups,
-    issuedAt: new Date(user.token.iat * 1000).toISOString(),
-    expiresAt: new Date(user.token.exp * 1000).toISOString(),
+    // bearer: Authorization ヘッダー / iap: x-goog-iap-jwt-assertion の gcip クレーム
+    authSource: user.source,
+    issuedAt: new Date(user.issuedAt * 1000).toISOString(),
+    expiresAt: new Date(user.expiresAt * 1000).toISOString(),
+    iap: user.iap
+      ? {
+          subject: user.iap.subject,
+          email: user.iap.email ?? null,
+          audience: user.iap.audience,
+          expiresAt: new Date(user.iap.expiresAt * 1000).toISOString(),
+        }
+      : null,
   });
 });
 
@@ -115,6 +131,22 @@ app.put('/api/admin/users/:uid/roles', requireAuth, requireRole('app-admin'), as
 });
 
 // ---------------------------------------------------------------------------
+// ビルド済みフロントエンドの配信 (STATIC_DIR を設定したときのみ)
+//
+// IAP 配下では画面と API を同一オリジン (同じバックエンドサービス) に置くのが簡単で、
+// そうすると画面側は Cookie も Authorization ヘッダーも意識せずに API を呼べる。
+// ---------------------------------------------------------------------------
+if (config.staticDir) {
+  const staticDir = resolve(config.staticDir);
+  app.use(express.static(staticDir));
+
+  // SPA のクライアントサイドルーティング用フォールバック (/api/* 以外)
+  app.get(/^(?!\/api\/|\/healthz).*/, (_req, res) => {
+    res.sendFile(resolve(staticDir, 'index.html'));
+  });
+}
+
+// ---------------------------------------------------------------------------
 // エラーハンドラ (Express 5 は async ハンドラの reject もここへ流す)
 // ---------------------------------------------------------------------------
 app.use((_req: Request, res: Response) => {
@@ -143,6 +175,13 @@ app.listen(config.port, () => {
   console.log(`  project      : ${config.projectId}`);
   console.log(`  cors origins : ${config.corsOrigins.join(', ')}`);
   console.log(`  tenant       : ${config.tenantId ?? '(none / project-level)'}`);
+  console.log(`  auth mode    : ${config.authMode}`);
+  if (config.authMode !== 'bearer') {
+    console.log(`  iap audience : ${config.iapAudience}`);
+  }
+  if (config.staticDir) {
+    console.log(`  static dir   : ${config.staticDir}`);
+  }
   console.log(`  roles        : ${APP_ROLES.join(', ')}`);
   console.log(`  groups       : ${Object.keys(APP_GROUPS).join(', ')}`);
 });

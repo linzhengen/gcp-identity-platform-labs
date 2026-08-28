@@ -4,6 +4,10 @@ node_modules/
 # build output
 dist/
 build/
+# backend/public は「ビルド済みフロントエンドの置き場」。
+# ディレクトリだけコミットし、中身は無視する (docs/iap.md 参照)
+backend/public/*
+!backend/public/.gitkeep
 
 # env / secrets
 .env

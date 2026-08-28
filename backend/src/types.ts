@@ -1,8 +1,24 @@
-import type { DecodedIdToken } from 'firebase-admin/auth';
-
 import type { AppRole } from './roles.js';
 
-/** Identity Platform の ID トークンから読み取った呼び出し元情報 */
+/** リクエストがどの経路で認証されたか。 */
+export type AuthSource = 'bearer' | 'iap';
+
+/** IAP 経由のときだけ入る、IAP アサーション自体の情報。 */
+export interface IapContext {
+  /** IAP JWT の sub。外部 ID では securetoken.google.com/<project>/<tenant>:<uid> 形式。 */
+  subject: string;
+  audience: string;
+  email?: string;
+  expiresAt: number;
+}
+
+/**
+ * Identity Platform のクレームから読み取った呼び出し元情報。
+ *
+ * Bearer トークン方式と IAP 方式で「クレームの運び方」は違うが、
+ * roles / groups の出どころはどちらも Identity Platform のカスタムクレームなので、
+ * 認可判定 (requireRole) 以降は同じ形に正規化する。
+ */
 export interface AuthenticatedUser {
   uid: string;
   email?: string;
@@ -15,7 +31,14 @@ export interface AuthenticatedUser {
   roles: AppRole[];
   /** カスタムクレームで管理しているグループ */
   groups: string[];
-  token: DecodedIdToken;
+  source: AuthSource;
+  /** 認可の元になった Identity Platform のクレーム (IAP 経由なら gcip クレーム)。 */
+  claims: Record<string, unknown>;
+  /** UNIX 秒 */
+  issuedAt: number;
+  /** UNIX 秒 */
+  expiresAt: number;
+  iap?: IapContext;
 }
 
 declare global {

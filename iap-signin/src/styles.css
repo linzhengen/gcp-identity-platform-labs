@@ -1,0 +1,21 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+body {
+  margin: 0;
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+}
+
+.page {
+  width: min(28rem, 90vw);
+  text-align: center;
+}
+
+.muted {
+  opacity: 0.7;
+  font-size: 0.9rem;
+}

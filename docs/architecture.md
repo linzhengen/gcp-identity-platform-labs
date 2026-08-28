@@ -209,7 +209,30 @@ ID トークンには `firebase.tenant` クレームが入るので、`/api/me` 
 ユーザー空間を厳密に分けたいなら有効です。単一組織向けアプリなら不要で、
 カスタムクレームに `orgId` を持たせる方が単純です。
 
-## 7. 本番運用チェックリスト
+## 7. Cloud IAP を挟む場合
+
+アプリの手前に Cloud IAP を置き、**外部 ID (Identity Platform)** で構成すると、
+未認証のリクエストはアプリに届かなくなります。このとき IAP は Identity Platform の
+ID トークンのペイロードを `gcip` クレームに載せた JWT (`x-goog-iap-jwt-assertion`) を
+アプリへ転送するため、**2 章のロール / グループの仕組みはそのまま使えます**。
+
+```
+Bearer 方式 : [ブラウザ] --ID トークン--> [アプリ] verifyIdToken()
+IAP 方式    : [ブラウザ] --IAP セッション--> [IAP] --gcip クレーム入り JWT--> [アプリ] ES256 署名検証
+```
+
+重要なのは認可の担当です。
+
+| | 認証 | 認可 |
+| --- | --- | --- |
+| IAP + Google ID | IAP + Google アカウント | **IAM** (`roles/iap.httpsResourceAccessor`) |
+| IAP + 外部 ID | IAP + Identity Platform | **アプリ** (gcip クレームの roles) |
+
+外部 ID では IAM による認可が行われないため、IAP は「未認証を弾く層」に徹し、
+「誰が何をできるか」は引き続きアプリ側 (`requireRole()`) が決めます。
+詳細と手順は [iap.md](iap.md) を参照してください。
+
+## 8. 本番運用チェックリスト
 
 - [ ] Terraform state を GCS バックエンドに置き、バケットへのアクセスを制限する
 - [ ] OIDC クライアントシークレットを Secret Manager で管理する (`TF_VAR_` 経由で注入)
@@ -220,3 +243,6 @@ ID トークンには `firebase.tenant` クレームが入るので、`/api/me` 
 - [ ] ロール変更を監査ログに残す (誰がいつ誰の権限を変えたか)
 - [ ] 権限剥奪時に `revokeRefreshTokens()` を呼ぶ運用にする
 - [ ] マルチテナントを使うかを**最初に**決める (後からの移行手段がないため)
+- [ ] IAP を使う場合、アプリを LB 経由でしか到達できないようにする
+      (Cloud Run なら `--no-allow-unauthenticated` + `--ingress internal-and-cloud-load-balancing`)
+- [ ] IAP を使う場合、`IAP_AUDIENCE` を必ず設定する (aud 未検証の JWT 検証は無意味)
