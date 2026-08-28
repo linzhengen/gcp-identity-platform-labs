@@ -114,3 +114,63 @@ variable "tenant_display_name" {
   type        = string
   default     = "Customer A"
 }
+
+# ---------------------------------------------------------------------------
+# Cloud IAP (任意)
+# ---------------------------------------------------------------------------
+variable "enable_iap" {
+  description = <<-EOT
+    true にすると、Cloud Run 上のアプリを外部 HTTPS ロードバランサ + Cloud IAP の
+    背後に配置し、IAP を「外部 ID (Identity Platform)」で構成します。
+
+    注意: 外部 ID を使う IAP は IAM による認可を行いません。
+    Identity Platform でサインインできた人は全員リソースに到達し、
+    ロールによる認可はアプリ側の責務になります。
+  EOT
+  type        = bool
+  default     = false
+}
+
+variable "iap_domain" {
+  description = <<-EOT
+    IAP 配下のアプリを公開するドメイン (例: app.example.com)。
+    Google マネージド証明書を発行するため、このドメインの A レコードを
+    terraform output iap_ip_address のアドレスに向けておく必要があります。
+  EOT
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = !var.enable_iap || var.iap_domain != ""
+    error_message = "enable_iap = true のときは iap_domain が必須です。"
+  }
+}
+
+variable "iap_cloud_run_service" {
+  description = <<-EOT
+    IAP で保護する Cloud Run サービス名。var.region に存在している必要があります。
+    Terraform は Cloud Run サービス自体を作成しません
+    (イメージのビルドと初回デプロイが先に必要なため / docs/iap.md 参照)。
+  EOT
+  type        = string
+  default     = "identity-platform-app"
+}
+
+variable "iap_resource_prefix" {
+  description = "IAP 用に作成するロードバランサ関連リソースの名前プレフィックス。"
+  type        = string
+  default     = "identity-platform-iap"
+}
+
+variable "iap_login_page_uri" {
+  description = <<-EOT
+    未認証リクエストのリダイレクト先 (自前でホストするサインインページ)。
+    空の場合は https://<project_id>.firebaseapp.com/index.html を使います
+    (iap-signin/ を Firebase Hosting にデプロイした場合の URL)。
+
+    このページは **IAP の外側**に置く必要があります。IAP 配下に置くと
+    サインインページ自体が保護され、リダイレクトが無限ループします。
+  EOT
+  type        = string
+  default     = ""
+}

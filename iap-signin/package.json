@@ -1,0 +1,22 @@
+{
+  "name": "gcp-identity-platform-iap-signin",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Cloud IAP (外部 ID) 用のサインインページ。IAP が未認証リクエストをここへリダイレクトする。",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "firebase": "^9.23.0",
+    "firebaseui": "^6.1.0",
+    "gcip-iap": "^2.0.1"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.0",
+    "vite": "^7.0.0"
+  }
+}

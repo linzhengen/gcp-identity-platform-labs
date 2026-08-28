@@ -17,11 +17,12 @@ Identity Platform のユーザーレコードに割り当てを保存します�
 
 ```
 .
-├── terraform/   Identity Platform の設定と OIDC プロバイダ登録
-├── keycloak/    ローカル検証用 Keycloak + realm インポート定義 (認証のみ)
-├── backend/     ID トークン検証 + ロール / グループ管理 API
-├── frontend/    サインイン画面 + ロール割り当て UI
-└── docs/        アーキテクチャ / 料金のメモ
+├── terraform/    Identity Platform の設定と OIDC プロバイダ登録 (+ 任意で Cloud IAP)
+├── keycloak/     ローカル検証用 Keycloak + realm インポート定義 (認証のみ)
+├── backend/      ID トークン / IAP アサーション検証 + ロール / グループ管理 API
+├── frontend/     サインイン画面 + ロール割り当て UI
+├── iap-signin/   Cloud IAP (外部 ID) 用のサインインページ (任意)
+└── docs/         アーキテクチャ / 料金 / IAP のメモ
 ```
 
 ## 全体の流れ
@@ -101,6 +102,37 @@ terraform output tenant_id      # 例: customer-a-xxxxx
 **テナントはロールの代替ではありません。** UID もテナントごとに独立し、既存の
 非テナントユーザーを後からテナントへ移す手段はないので、使うかどうかは最初に決めてください。
 詳細は [docs/architecture.md](docs/architecture.md#6-マルチテナント-任意) を参照。
+
+## Cloud IAP と連携する (任意)
+
+`terraform` の `enable_iap = true` で、アプリを **Cloud IAP** の背後に置けます。
+IAP を **外部 ID (Identity Platform)** で構成すると、Google アカウントではなく
+Keycloak でサインインしたユーザーが IAP を通過できるようになります。
+
+```
+[ブラウザ] --> [IAP] --未認証ならリダイレクト--> [サインインページ (iap-signin/)]
+                 |                                    -> Identity Platform -> Keycloak
+                 v
+      x-goog-iap-jwt-assertion (gcip クレームに roles / groups 入り)
+                 v
+            [バックエンド] 署名検証 -> roles で認可判定
+```
+
+**ロールの持ち方は変わりません。** IAP は Identity Platform の ID トークンのペイロードを
+`gcip` クレームとしてそのまま転送するため、カスタムクレームの `roles` / `groups` が
+バックエンドまで届き、`requireRole()` のコードは共通のまま使えます。
+
+```bash
+# バックエンド: 受け取り方を切り替える
+AUTH_MODE=iap          # bearer (既定) / iap / both
+IAP_AUDIENCE=/projects/<プロジェクト番号>/global/backendServices/<ID>
+```
+
+> **注意: 外部 ID を使う IAP は IAM で認可しません。**
+> `roles/iap.httpsResourceAccessor` による制御は効かず、Identity Platform で
+> サインインできた人は全員リソースに到達します。権限の判定はアプリの責務です。
+
+手順とハマりどころは [docs/iap.md](docs/iap.md) を参照してください。
 
 ## 料金
 
@@ -209,6 +241,8 @@ npm run dev               # http://localhost:8081
 | `PUT /api/admin/users/:uid/roles` | `app-admin` | ロール / グループの割り当てを更新 |
 
 `TENANT_ID` を設定すると、すべてのユーザー操作がそのテナント配下に限定されます。
+`AUTH_MODE=iap` を設定すると、認証情報を `Authorization` ヘッダーではなく
+IAP の署名付きヘッダーから受け取ります ([docs/iap.md](docs/iap.md))。
 
 ### 4. 最初の管理者を作る
 

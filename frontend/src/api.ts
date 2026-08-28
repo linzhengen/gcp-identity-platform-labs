@@ -7,10 +7,19 @@ export interface MeResponse {
   email?: string;
   emailVerified: boolean;
   signInProvider?: string;
+  tenantId?: string;
   roles: string[];
   groups: string[];
+  /** bearer: ID トークン / iap: IAP の署名付きヘッダー (gcip クレーム) */
+  authSource: 'bearer' | 'iap';
   issuedAt: string;
   expiresAt: string;
+  iap: {
+    subject: string;
+    email: string | null;
+    audience: string;
+    expiresAt: string;
+  } | null;
 }
 
 export interface BootstrapResponse {
@@ -59,22 +68,34 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * バックエンド呼び出し。
+ *
+ * - Bearer モード: Identity Platform の ID トークンを Authorization ヘッダーに載せる
+ * - IAP モード (user = null): 何も載せない。IAP がリクエストを検証し、
+ *   x-goog-iap-jwt-assertion を付けてバックエンドへ転送する
+ */
 async function request<T>(
-  user: User,
+  user: User | null,
   path: string,
   init: RequestInit = {},
   forceRefresh = false,
 ): Promise<T> {
-  // Identity Platform の ID トークン。既定で 1 時間有効で、SDK が自動更新する。
-  const idToken = await user.getIdToken(forceRefresh);
+  const headers: Record<string, string> = {
+    ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+    ...(init.headers as Record<string, string> | undefined),
+  };
+
+  if (user) {
+    // Identity Platform の ID トークン。既定で 1 時間有効で、SDK が自動更新する。
+    headers.Authorization = `Bearer ${await user.getIdToken(forceRefresh)}`;
+  }
 
   const response = await fetch(`${env.apiBaseUrl}${path}`, {
+    // IAP のセッション Cookie を送るため (同一オリジンなら既定でも送られる)
+    credentials: 'include',
     ...init,
-    headers: {
-      ...(init.body ? { 'Content-Type': 'application/json' } : {}),
-      ...init.headers,
-      Authorization: `Bearer ${idToken}`,
-    },
+    headers,
   });
 
   const text = await response.text();
@@ -90,17 +111,19 @@ async function request<T>(
   return payload as T;
 }
 
+/** user が null のときは IAP のセッションで認証される (IAP モード)。 */
 export const api = {
-  me: (user: User, forceRefresh = false) => request<MeResponse>(user, '/api/me', {}, forceRefresh),
+  me: (user: User | null, forceRefresh = false) =>
+    request<MeResponse>(user, '/api/me', {}, forceRefresh),
 
-  bootstrap: (user: User) =>
+  bootstrap: (user: User | null) =>
     request<BootstrapResponse>(user, '/api/session/bootstrap', { method: 'POST' }),
 
-  roleCatalog: (user: User) => request<RoleCatalog>(user, '/api/roles'),
+  roleCatalog: (user: User | null) => request<RoleCatalog>(user, '/api/roles'),
 
-  adminUsers: (user: User) => request<AdminUsersResponse>(user, '/api/admin/users'),
+  adminUsers: (user: User | null) => request<AdminUsersResponse>(user, '/api/admin/users'),
 
-  assignRoles: (user: User, uid: string, roles: string[], groups: string[]) =>
+  assignRoles: (user: User | null, uid: string, roles: string[], groups: string[]) =>
     request<AssignResponse>(user, `/api/admin/users/${encodeURIComponent(uid)}/roles`, {
       method: 'PUT',
       body: JSON.stringify({ roles, groups }),

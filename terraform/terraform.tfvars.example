@@ -18,3 +18,12 @@ browser_api_key_referrers = ["http://localhost:5173/*"]
 # TENANT_ID / VITE_TENANT_ID の設定が必要になります。
 # use_tenant          = true
 # tenant_display_name = "Customer A"
+
+# Cloud IAP と連携する場合 (外部 ID = Identity Platform)。
+# 事前に Cloud Run へアプリをデプロイし、iap_domain の DNS を
+# terraform output iap_ip_address に向ける必要があります (docs/iap.md 参照)。
+# enable_iap            = true
+# iap_domain            = "app.example.com"
+# iap_cloud_run_service = "identity-platform-app"
+# サインインページを Firebase Hosting 以外に置く場合のみ指定:
+# iap_login_page_uri    = "https://signin.example.com/index.html"
